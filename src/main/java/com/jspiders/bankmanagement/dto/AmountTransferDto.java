@@ -1,9 +1,11 @@
 package com.jspiders.bankmanagement.dto;
 
+import java.math.BigDecimal;
+
 public class AmountTransferDto {
 	private long fromAccountNumber;
 	private long toAccountNumber;
-	private double amount;
+	private BigDecimal amount;
 
 	public long getFromAccountNumber() {
 		return fromAccountNumber;
@@ -21,11 +23,11 @@ public class AmountTransferDto {
 		this.toAccountNumber = toAccountNumber;
 	}
 
-	public double getAmount() {
+	public BigDecimal getAmount() {
 		return amount;
 	}
 
-	public void setAmount(double amount) {
+	public void setAmount(BigDecimal amount) {
 		this.amount = amount;
 	}
 }

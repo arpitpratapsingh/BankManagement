@@ -29,13 +29,13 @@ public class BankUpdateDto {
 		this.branchName = branchName;
 	}
 
-	public long getContactNumber() {
+	public Long getContactNumber() {
 		return contactNumber;
 	}
 
-	public void setContactNumber(long contactNumber) {
+	public void setContactNumber(Long contactNumber) {
 		this.contactNumber = contactNumber;
 	}
 
-	private long contactNumber;
+	private Long contactNumber;
 }

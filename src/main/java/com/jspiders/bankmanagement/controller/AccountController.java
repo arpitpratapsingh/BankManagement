@@ -1,5 +1,7 @@
 package com.jspiders.bankmanagement.controller;
 
+import java.math.BigDecimal;
+
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -112,8 +114,13 @@ public class AccountController {
 	}
 
 	// 11. get account with balance greater than a value
+	@GetMapping("/balance/{accountNumber}")
+	public ResponseEntity<ResponseStructure<BigDecimal>> balance(@PathVariable long accountNumber) {
+		return accountService.balance(accountNumber);
+	}
+
 	@GetMapping("/greater/{balance}")
-	public ResponseEntity<ResponseStructure<List<Account>>> getAccountBalanceGreaterThan(@PathVariable double balance) {
+	public ResponseEntity<ResponseStructure<List<Account>>> getAccountBalanceGreaterThan(@PathVariable BigDecimal balance) {
 		return accountService.getAccountBalanceGreaterThan(balance);
 	}
 

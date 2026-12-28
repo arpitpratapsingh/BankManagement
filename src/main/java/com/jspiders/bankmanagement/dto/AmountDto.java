@@ -1,13 +1,15 @@
 package com.jspiders.bankmanagement.dto;
 
-public class AmountDto {
-	private double amount;
+import java.math.BigDecimal;
 
-	public double getAmount() {
+public class AmountDto {
+	private BigDecimal amount;
+
+	public BigDecimal getAmount() {
 		return amount;
 	}
 
-	public void setAmount(double amount) {
+	public void setAmount(BigDecimal amount) {
 		this.amount = amount;
 	}
 }

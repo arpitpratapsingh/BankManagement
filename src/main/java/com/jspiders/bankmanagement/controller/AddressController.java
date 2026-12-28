@@ -5,6 +5,8 @@ import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -25,6 +27,22 @@ public class AddressController {
 	AddressService addressService;
 
 	// 1. get address by Id
+	@PostMapping
+	public ResponseEntity<ResponseStructure<Address>> create(@RequestBody AddressUpdateDto dto) {
+		return addressService.create(dto);
+	}
+
+	@DeleteMapping("/{addressId}")
+	public ResponseEntity<Void> delete(@PathVariable int addressId) {
+		addressService.delete(addressId);
+		return ResponseEntity.noContent().build();
+	}
+
+	@GetMapping("/pincode/{pinCode}")
+	public ResponseEntity<ResponseStructure<List<Address>>> byPin(@PathVariable String pinCode) {
+		return addressService.byPin(pinCode);
+	}
+
 	@GetMapping("/id/{addressId}")
 	public ResponseEntity<ResponseStructure<Address>> getAddressById(@PathVariable int addressId) {
 		return addressService.getAddressById(addressId);

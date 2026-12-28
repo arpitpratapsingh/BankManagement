@@ -1,12 +1,14 @@
 package com.jspiders.bankmanagement.dto;
 
+import java.math.BigDecimal;
+
 import com.jspiders.bankmanagement.enums.AccountType;
 
 public class AccountCreateDto {
 	private long accountNumber;
 	private String accountHolderName;
 	private AccountType accountType;
-	private double balance;
+	private BigDecimal balance = BigDecimal.ZERO;
 
 	public long getAccountNumber() {
 		return accountNumber;
@@ -32,11 +34,11 @@ public class AccountCreateDto {
 		this.accountType = accountType;
 	}
 
-	public double getBalance() {
+	public BigDecimal getBalance() {
 		return balance;
 	}
 
-	public void setBalance(double balance) {
+	public void setBalance(BigDecimal balance) {
 		this.balance = balance;
 	}
 

@@ -12,7 +12,7 @@ import com.jspiders.bankmanagement.dto.AddressUpdateDto;
 import com.jspiders.bankmanagement.dto.ResponseStructure;
 import com.jspiders.bankmanagement.entity.Address;
 import com.jspiders.bankmanagement.entity.Bank;
-import com.jspiders.bankmanagement.exception.AddressAlreadyExistsException;
+import jakarta.transaction.Transactional;
 import com.jspiders.bankmanagement.exception.AddressNotFoundException;
 import com.jspiders.bankmanagement.exception.BankNotFoundException;
 import com.jspiders.bankmanagement.exception.InvalidRequestException;
@@ -52,39 +52,8 @@ public class AddressService {
 			throw new AddressNotFoundException("Address associated with given id does not exist in database");
 		}
 
-		if (addressDto.getCity() == null || addressDto.getCity().trim().isEmpty()) {
-			throw new InvalidRequestException("City cannot be empty");
-		}
-
-		if (addressDto.getStreet() == null || addressDto.getStreet().trim().isEmpty()) {
-			throw new InvalidRequestException("Street cannot be empty");
-		}
-
-		if (addressDto.getState() == null || addressDto.getState().trim().isEmpty()) {
-			throw new InvalidRequestException("State cannot be empty");
-		}
-
 		Address existingAddress = opt.get();
-
-		// checking for pincode 6 digits
-
-		String pinCode = addressDto.getPinCode();
-		if (pinCode == null || !pinCode.matches("\\d{6}")) {
-			throw new InvalidRequestException("Pincode must contain exactly 6 digits");
-		}
-
-		// check pincode uniqueness
-		Optional<Address> duplicateAddress = addressRepository.findByPinCode(addressDto.getPinCode());
-
-		if (duplicateAddress.isPresent() && duplicateAddress.get().getAddressId() != addressId) {
-			throw new AddressAlreadyExistsException("An address with this pincode already exists");
-		}
-
-		existingAddress.setCity(addressDto.getCity().trim());
-		existingAddress.setStreet(addressDto.getStreet().trim());
-		existingAddress.setState(addressDto.getState().trim());
-		existingAddress.setPinCode(addressDto.getPinCode().trim());
-
+		apply(existingAddress, addressDto);
 		addressRepository.save(existingAddress);
 
 		ResponseStructure<Address> response = new ResponseStructure<>();
@@ -161,4 +130,51 @@ public class AddressService {
 
 	}
 
+
+	static String required(String value) {
+		if (value == null || value.isBlank()) {
+			throw new InvalidRequestException("Required text fields cannot be blank");
+		}
+		return value.trim();
+	}
+
+	static String pin(String value) {
+		if (value == null || !value.matches("[0-9]{6}")) {
+			throw new InvalidRequestException("PIN code must have six digits");
+		}
+		return value;
+	}
+
+	private void apply(Address address, AddressUpdateDto dto) {
+		address.setCity(required(dto.getCity()));
+		address.setStreet(required(dto.getStreet()));
+		address.setState(required(dto.getState()));
+		address.setPinCode(pin(dto.getPinCode()));
+	}
+
+	public ResponseEntity<ResponseStructure<Address>> create(AddressUpdateDto dto) {
+		Address address = new Address();
+		apply(address, dto);
+		ResponseStructure<Address> result = new ResponseStructure<>();
+		result.setData(addressRepository.save(address));
+		result.setMessage("Address created");
+		return ResponseEntity.status(HttpStatus.CREATED).body(result);
+	}
+
+	public ResponseEntity<ResponseStructure<List<Address>>> byPin(String pinCode) {
+		ResponseStructure<List<Address>> result = new ResponseStructure<>();
+		result.setData(addressRepository.findByPinCode(pin(pinCode)));
+		result.setMessage("Addresses for PIN code");
+		return ResponseEntity.ok(result);
+	}
+
+	@Transactional
+	public void delete(int id) {
+		Address address = addressRepository.findById(id)
+				.orElseThrow(() -> new AddressNotFoundException("Address not found"));
+		if (bankRepository.findByAddress_AddressId(id).isPresent()) {
+			throw new InvalidRequestException("Address is associated with a bank");
+		}
+		addressRepository.delete(address);
+	}
 }

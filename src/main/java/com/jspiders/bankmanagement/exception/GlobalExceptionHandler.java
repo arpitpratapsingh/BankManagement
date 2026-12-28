@@ -10,6 +10,13 @@ import com.jspiders.bankmanagement.dto.ResponseStructure;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+	@ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
+	public ResponseEntity<ResponseStructure<Void>> conflict() {
+		ResponseStructure<Void> result = new ResponseStructure<>();
+		result.setMessage("Operation conflicts with an existing record");
+		return ResponseEntity.status(HttpStatus.CONFLICT).body(result);
+	}
+
 	@ExceptionHandler(BankNotFoundException.class)
 	public ResponseEntity<ResponseStructure<Void>> bankNotFoundException(BankNotFoundException ex) {
 

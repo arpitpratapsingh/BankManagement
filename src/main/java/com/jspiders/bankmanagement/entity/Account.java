@@ -1,5 +1,7 @@
 package com.jspiders.bankmanagement.entity;
 
+import java.math.BigDecimal;
+
 import com.jspiders.bankmanagement.enums.AccountType;
 
 import jakarta.persistence.Column;
@@ -26,7 +28,8 @@ public class Account {
 	@Enumerated(EnumType.STRING)
 	private AccountType accountType;
 
-	private double balance;
+	@Column(precision = 19, scale = 2, nullable = false)
+	private BigDecimal balance;
 
 	@ManyToOne
 	@JoinColumn(name = "bank_id")
@@ -64,11 +67,11 @@ public class Account {
 		this.accountType = accountType;
 	}
 
-	public double getBalance() {
+	public BigDecimal getBalance() {
 		return balance;
 	}
 
-	public void setBalance(double balance) {
+	public void setBalance(BigDecimal balance) {
 		this.balance = balance;
 	}
 
