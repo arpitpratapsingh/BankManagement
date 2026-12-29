@@ -1,5 +1,7 @@
 package com.jspiders.bankmanagement.service;
 
+import java.math.BigDecimal;
+
 import java.util.List;
 import java.util.Optional;
 
@@ -52,7 +54,10 @@ public class AccountService {
 			throw new BankNotFoundException("Bank with this id does not exist");
 		}
 		// checking if user wants to create an account with negative balance
-		if (account.getBalance() < 0) {
+		if (account.getAccountNumber() <= 0) {
+			throw new InvalidRequestException("Account number must be positive");
+		}
+		if (money(account.getBalance()).signum() < 0) {
 			throw new InvalidRequestException("Account balance cannot be negative");
 		}
 
@@ -101,7 +106,7 @@ public class AccountService {
 		Optional<Account> opt = accountRepository.findByAccountNumber(accountNumber);
 
 		if (opt.isEmpty()) {
-			throw new AccountNotFoundException("account does not exixt");
+			throw new AccountNotFoundException("account does not exist");
 		}
 		ResponseStructure<Account> response = new ResponseStructure<Account>();
 		response.setMessage("Account retrieved");
@@ -128,15 +133,19 @@ public class AccountService {
 	}
 
 	// 4. delete account by id
+	@Transactional
 	public ResponseEntity<ResponseStructure<Void>> deleteAccountById(int id) {
 
-		Optional<Account> opt = accountRepository.findById(id);
+		Optional<Account> opt = accountRepository.findLockedByAccountId(id);
 
 		if (opt.isEmpty()) {
 			throw new AccountNotFoundException("Account doesn't exist");
 		}
 
-		accountRepository.deleteById(id);
+		if (opt.get().getBalance().signum() != 0) {
+			throw new InvalidRequestException("Only zero-balance accounts can be deleted");
+		}
+		accountRepository.delete(opt.get());
 
 		ResponseStructure<Void> response = new ResponseStructure<>();
 
@@ -147,9 +156,10 @@ public class AccountService {
 	}
 
 	// 5. update account type and holder name
+	@Transactional
 	public ResponseEntity<ResponseStructure<Account>> updatePartially(int id, AccountUpdateDto updateDto) {
 
-		Optional<Account> opt = accountRepository.findById(id);
+		Optional<Account> opt = accountRepository.findLockedByAccountId(id);
 
 		if (opt.isEmpty()) {
 			throw new AccountNotFoundException("Account with this id does not exist");
@@ -182,132 +192,82 @@ public class AccountService {
 		return new ResponseEntity<ResponseStructure<Account>>(response, HttpStatus.OK);
 	}
 
-	// 6. Deposit amount
-	@Transactional
-	public ResponseEntity<ResponseStructure<String>> amountDeposit(AmountDto amountDto, long accountNumber) {
-
-		Optional<Account> opt = accountRepository.findByAccountNumber(accountNumber);
-
-		if (opt.isEmpty()) {
-			throw new AccountNotFoundException("Invalid account number");
+	private BigDecimal money(BigDecimal value) {
+		if (value == null || value.scale() < -17 || value.scale() > 2 || (long) value.precision() - value.scale() > 17) {
+			throw new InvalidRequestException("Amount must fit 17 whole digits and two decimal places");
 		}
-
-		if (amountDto == null) {
-			throw new InvalidRequestException("Deposit amount is required");
-		}
-
-		if (amountDto.getAmount() <= 0) {
-			throw new InvalidRequestException("Deposit amount must be positive");
-		}
-
-		Account account = opt.get();
-
-		double currentBalance = account.getBalance();
-		double deposit = amountDto.getAmount();
-		double updatedBalance = currentBalance + deposit;
-		account.setBalance(updatedBalance);
-
-		accountRepository.save(account);
-
-		ResponseStructure<String> response = new ResponseStructure<String>();
-		response.setMessage("Amount deposited successfully");
-		response.setData("Balance: " + updatedBalance);
-
-		return new ResponseEntity<>(response, HttpStatus.OK);
-
+		return value.setScale(2);
 	}
 
-	// 7. Withdraw amount
-	@Transactional
-	public ResponseEntity<ResponseStructure<String>> amountWithdraw(AmountDto amountDto, long accountNumber) {
-
-		Optional<Account> opt = accountRepository.findByAccountNumber(accountNumber);
-
-		if (opt.isEmpty()) {
-			throw new AccountNotFoundException("Account does not exist");
+	private BigDecimal positive(BigDecimal value) {
+		if (money(value).signum() <= 0) {
+			throw new InvalidRequestException("Amount must be positive");
 		}
-		if (amountDto == null) {
-			throw new InvalidRequestException("Withdrawal amount is required");
-		}
+		return value;
+	}
 
-		Account account = opt.get();
+	private Account lock(long number) {
+		return accountRepository.findLockedByAccountNumber(number)
+				.orElseThrow(() -> new AccountNotFoundException("Account not found"));
+	}
 
-		if (amountDto.getAmount() <= 0) {
-			throw new InvalidRequestException("Withdrawal amount must be positive");
-		}
-
-		if (amountDto.getAmount() > account.getBalance()) {
+	private void debit(Account account, BigDecimal amount) {
+		if (account.getBalance().compareTo(amount) < 0) {
 			throw new InvalidRequestException("Insufficient balance");
 		}
-		double currentBalance = account.getBalance();
-		double withdrawal = amountDto.getAmount();
-		double updatedBalance = currentBalance - withdrawal;
+		account.setBalance(account.getBalance().subtract(amount));
+	}
 
-		account.setBalance(updatedBalance);
-
-		accountRepository.save(account);
-
+	private ResponseEntity<ResponseStructure<String>> receipt(String message, Account account) {
 		ResponseStructure<String> response = new ResponseStructure<>();
-		response.setMessage("Amount withdrawn successfully");
-		response.setData("Balance amount is : " + updatedBalance);
-
-		return new ResponseEntity<>(response, HttpStatus.OK);
-
+		response.setMessage(message);
+		response.setData("Balance: " + account.getBalance());
+		return ResponseEntity.ok(response);
 	}
 
-	// 8. Transfer Amount
 	@Transactional
-	public ResponseEntity<ResponseStructure<String>> transferAmount(AmountTransferDto transferDto) {
-
-		if (transferDto == null) {
-			throw new InvalidRequestException("Transfer details are required");
-		}
-		if (transferDto.getFromAccountNumber() == transferDto.getToAccountNumber()) {
-			throw new InvalidRequestException(
-					"Sender and receiver accounts cannot be the same");
-		}
-
-		Optional<Account> sender = accountRepository.findByAccountNumber(transferDto.getFromAccountNumber());
-		Optional<Account> reciever = accountRepository.findByAccountNumber(transferDto.getToAccountNumber());
-
-		if (sender.isEmpty()) {
-			throw new AccountNotFoundException("Sender's account does not exist");
-		}
-		if (reciever.isEmpty()) {
-			throw new AccountNotFoundException("Beneficary's account does not exist");
-		}
-
-		Account senderAccount = sender.get();
-		Account recieverAccount = reciever.get();
-
-		if (transferDto.getAmount() <= 0) {
-			throw new InvalidRequestException("Transfer amount must be positive");
-		}
-
-		if (transferDto.getAmount() > senderAccount.getBalance()) {
-			throw new InvalidRequestException("Insufficient balance");
-		}
-
-		// Sender
-		double updatedSenderBalance = senderAccount.getBalance() - transferDto.getAmount();
-		senderAccount.setBalance(updatedSenderBalance);
-
-		// Receiver
-		double updatedReceiverBalance = recieverAccount.getBalance() + transferDto.getAmount();
-		recieverAccount.setBalance(updatedReceiverBalance);
-
-		accountRepository.save(senderAccount);
-		accountRepository.save(recieverAccount);
-
-		ResponseStructure<String> response = new ResponseStructure<String>();
-		response.setMessage("Transfer successful");
-		response.setData("Sender's balance is : " + updatedSenderBalance + "\nReciever's balance is : "
-				+ updatedReceiverBalance);
-
-		return new ResponseEntity<ResponseStructure<String>>(response, HttpStatus.OK);
+	public ResponseEntity<ResponseStructure<String>> amountDeposit(AmountDto dto, long accountNumber) {
+		BigDecimal amount = positive(dto.getAmount());
+		Account account = lock(accountNumber);
+		account.setBalance(money(account.getBalance().add(amount)));
+		return receipt("Deposit successful", account);
 	}
 
-	// 9. Get account by bank
+	@Transactional
+	public ResponseEntity<ResponseStructure<String>> amountWithdraw(AmountDto dto, long accountNumber) {
+		Account account = lock(accountNumber);
+		debit(account, positive(dto.getAmount()));
+		return receipt("Withdrawal successful", account);
+	}
+
+	@Transactional
+	public ResponseEntity<ResponseStructure<String>> transferAmount(AmountTransferDto dto) {
+		long from = dto.getFromAccountNumber();
+		long to = dto.getToAccountNumber();
+		if (from == to) {
+			throw new InvalidRequestException("Sender and receiver must differ");
+		}
+		BigDecimal amount = positive(dto.getAmount());
+		// Opposite transfers acquire both rows in the same order.
+		Account first = lock(Math.min(from, to));
+		Account second = lock(Math.max(from, to));
+		Account sender = from < to ? first : second;
+		Account receiver = from < to ? second : first;
+		debit(sender, amount);
+		receiver.setBalance(money(receiver.getBalance().add(amount)));
+		return receipt("Transfer successful", sender);
+	}
+
+	@Transactional
+	public ResponseEntity<ResponseStructure<BigDecimal>> balance(long number) {
+		Account account = accountRepository.findByAccountNumber(number)
+				.orElseThrow(() -> new AccountNotFoundException("Account not found"));
+		ResponseStructure<BigDecimal> response = new ResponseStructure<>();
+		response.setMessage("Current balance");
+		response.setData(account.getBalance());
+		return ResponseEntity.ok(response);
+	}
+
 	public ResponseEntity<ResponseStructure<List<Account>>> getAccountByBank(int bankId) {
 		Optional<Bank> bankOpt = bankRepository.findById(bankId);
 
@@ -346,9 +306,9 @@ public class AccountService {
 	}
 
 	// 11. get account with balance greater than a value
-	public ResponseEntity<ResponseStructure<List<Account>>> getAccountBalanceGreaterThan(double balance) {
+	public ResponseEntity<ResponseStructure<List<Account>>> getAccountBalanceGreaterThan(BigDecimal balance) {
 
-		if (balance < 0) {
+		if (money(balance).signum() < 0) {
 			throw new InvalidRequestException("Balance cannot be negative");
 		}
 

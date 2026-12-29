@@ -1,6 +1,8 @@
 package com.jspiders.bankmanagement.service;
 
 import java.util.List;
+import jakarta.transaction.Transactional;
+import static com.jspiders.bankmanagement.service.AddressService.required;
 import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,52 +37,44 @@ public class BankService {
 	AccountRepository accountRepository;
 
 	// 1. create bank
+	@Transactional
 	public ResponseEntity<ResponseStructure<Bank>> createBank(Bank bank) {
-
-		// contact number uniqueness
-		if (bankRepository.existsByContactNumber(bank.getContactNumber())) {
-			throw new BankAlreadyExistsException("Bank with this contact number already exists");
+		if (bank.getBankId() != 0 || bank.getAddress() == null) {
+			throw new InvalidRequestException("New banks require an address and no bank ID");
 		}
-		// checking length of the contact number
-		if (bank.getContactNumber() < 1000000000L || bank.getContactNumber() > 9999999999L) {
-			throw new InvalidRequestException("Contact number must contain exactly 10 digits");
+		bank.setBankName(required(bank.getBankName()));
+		bank.setBranchName(required(bank.getBranchName()));
+		bank.setIfsc(required(bank.getIfsc()));
+		checkContact(bank.getContactNumber());
+		if (bankRepository.existsByIfsc(bank.getIfsc()) || bankRepository.existsByContactNumber(bank.getContactNumber())) {
+			throw new BankAlreadyExistsException("IFSC or contact number already registered");
 		}
-
-		// IFSC uniqueness checking
-		if (bankRepository.existsByIfsc(bank.getIfsc())) {
-			throw new BankAlreadyExistsException("Bank with this contact IFSC already exists");
-		}
-
-		// address is not null checking
-		if (bank.getAddress() == null) {
-			throw new AddressNotFoundException("Address field can not be empty");
-		}
-		String pinCode = bank.getAddress().getPinCode();
-
-		// PinCode digits checking
-		if (pinCode == null || !pinCode.matches("\\d{6}")) {
-			throw new InvalidRequestException(
-					"Pincode must contain exactly 6 digits");
-		}
-		// PinCode duplication checking
-		Optional<Address> existingAddress = addressRepository.findByPinCode(pinCode);
-
-		if (existingAddress.isPresent()) {
-			throw new AddressAlreadyExistsException(
-					"An address with this pincode already exists");
+		Address address = bank.getAddress();
+		int id = address.getAddressId();
+		if (id != 0) {
+			if (bankRepository.findByAddress_AddressId(id).isPresent()) {
+				throw new AddressAlreadyExistsException("Address already assigned");
+			}
+			bank.setAddress(addressRepository.findById(id)
+					.orElseThrow(() -> new AddressNotFoundException("Address not found")));
 		} else {
-			bankRepository.save(bank);
-
-			ResponseStructure<Bank> response = new ResponseStructure<>();
-			response.setMessage("Bank created");
-			response.setData(bank);
-
-			return new ResponseEntity<>(response, HttpStatus.CREATED);
+			address.setCity(required(address.getCity()));
+			address.setStreet(required(address.getStreet()));
+			address.setState(required(address.getState()));
+			AddressService.pin(address.getPinCode());
 		}
-
+		ResponseStructure<Bank> response = new ResponseStructure<>();
+		response.setData(bankRepository.save(bank));
+		response.setMessage("Bank created");
+		return ResponseEntity.status(HttpStatus.CREATED).body(response);
 	}
 
-	// 2. get all banks
+	private void checkContact(long contact) {
+		if (contact < 1000000000L || contact > 9999999999L) {
+			throw new InvalidRequestException("Contact number must contain exactly 10 digits");
+		}
+	}
+
 	public ResponseEntity<ResponseStructure<List<Bank>>> getAllBank() {
 
 		ResponseStructure<List<Bank>> response = new ResponseStructure<List<Bank>>();
@@ -150,27 +144,17 @@ public class BankService {
 		Bank existingBank = opt.get();
 
 		// checking the length of contact number
-		if (bankUpdateDto.getContactNumber() < 1000000000L || bankUpdateDto.getContactNumber() > 9999999999L) {
-			throw new InvalidRequestException("Contact number must contain exactly 10 digits");
+		if (bankUpdateDto.getContactNumber() == null && bankUpdateDto.getIfsc() == null
+				&& bankUpdateDto.getBankName() == null && bankUpdateDto.getBranchName() == null) {
+			throw new InvalidRequestException("Supply at least one field");
 		}
-
-		// checking duplicate contact number
-		Optional<Bank> duplicateByContactNumber = bankRepository.findByContactNumber(bankUpdateDto.getContactNumber());
-		if (duplicateByContactNumber.isPresent() && duplicateByContactNumber.get().getBankId() != bankId) {
-			throw new BankAlreadyExistsException("One bank with this phone number already exists");
+		if (bankUpdateDto.getContactNumber() != null) {
+			checkContact(bankUpdateDto.getContactNumber());
+			existingBank.setContactNumber(bankUpdateDto.getContactNumber());
 		}
-
-		Optional<Bank> duplicateByIfsc = bankRepository.findByIfsc(bankUpdateDto.getIfsc());
-
-		if (duplicateByIfsc.isPresent() && duplicateByIfsc.get().getBankId() != bankId) {
-			throw new BankAlreadyExistsException("One bank with this IFSC already exists");
-		}
-
-		existingBank.setBankName(bankUpdateDto.getBankName());
-		existingBank.setContactNumber(bankUpdateDto.getContactNumber());
-		existingBank.setIfsc(bankUpdateDto.getIfsc());
-		existingBank.setBranchName(bankUpdateDto.getBranchName());
-
+		if (bankUpdateDto.getIfsc() != null) existingBank.setIfsc(required(bankUpdateDto.getIfsc()));
+		if (bankUpdateDto.getBranchName() != null) existingBank.setBranchName(required(bankUpdateDto.getBranchName()));
+		if (bankUpdateDto.getBankName() != null) existingBank.setBankName(required(bankUpdateDto.getBankName()));
 		bankRepository.save(existingBank);
 
 		ResponseStructure<Bank> response = new ResponseStructure<Bank>();
@@ -184,6 +168,9 @@ public class BankService {
 	public ResponseEntity<ResponseStructure<List<Bank>>> getBanksByPaginationAndSorting(int pageNo, int pageSize,
 			String sortBy, String sortDir) {
 
+		if (pageNo < 0 || pageSize <= 0 || !List.of("bankId", "bankName", "branchName", "ifsc", "contactNumber").contains(sortBy)) {
+			throw new InvalidRequestException("Invalid page or sort field");
+		}
 		Sort sort = null;
 		if (sortDir.equalsIgnoreCase("ASC")) {
 			sort = Sort.by(sortBy).ascending();
